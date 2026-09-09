@@ -74,6 +74,8 @@
   .owners{background:var(--card);border:1px solid var(--ink);border-radius:6px;margin-top:22px;overflow:hidden}
   .owners h2{font-family:"Frank Ruhl Libre",Georgia,serif;font-size:1.0625rem;font-weight:500;
     margin:0;padding:12px 14px;border-bottom:1px solid var(--rule)}
+  .owners .banner{margin:0;padding:10px 14px;font-size:.8125rem;font-weight:500;
+    background:rgba(10,42,143,.06);color:var(--euro);border-bottom:1px solid var(--rule)}
   .owners ol{list-style:none;margin:0;padding:4px 14px 10px}
   .owners li{display:flex;gap:12px;padding:11px 0;border-bottom:1px dotted var(--rule);align-items:baseline}
   .owners li:last-child{border-bottom:0}
@@ -302,6 +304,15 @@ function buildOwnershipCard(records){
   const h=document.createElement("h2");
   h.textContent = `היסטוריית בעלות — ${hands.length} ${hands.length===1?"בעלות":"בעלויות"}`;
   box.appendChild(h);
+
+  // תקופת סוחר נספרת כיד בפני עצמה כמו כל בעלות אחרת — הבאנר מבהיר זאת
+  // במפורש, כי בשוק הרכב מקובל לעיתים לא לספור אותה.
+  const sellerHands = hands.filter(row => row.type==="סוחר").length;
+  const banner=document.createElement("p"); banner.className="banner";
+  banner.textContent = sellerHands
+    ? `סה"כ ${hands.length} ${hands.length===1?"יד":"ידיים"} — מתוכן ${sellerHands} ${sellerHands===1?"תקופה שבה":"תקופות שבהן"} הרכב היה בידי סוחר רכב. תקופת סוחר נספרת כיד בפני עצמה בספירה הזו.`
+    : `סה"כ ${hands.length} ${hands.length===1?"יד":"ידיים"}.`;
+  box.appendChild(banner);
 
   const ol=document.createElement("ol");
   hands.forEach((row,i) => {
