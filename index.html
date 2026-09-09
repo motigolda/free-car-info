@@ -2,11 +2,520 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=rechev.html">
-<link rel="canonical" href="rechev.html">
-<title>בדיקת רכב</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>בדיקת רכב — מאגרי משרד התחבורה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#16150F; --ink-soft:#5C5F63;
+    --paper:#F1F2F3; --card:#FFFFFF; --rule:#D6D8DA;
+    --plate:#F4C300; --plate-edge:#8A7100;
+    --euro:#0A2A8F; --flag:#A8271E; --flag-bg:#FCF0EF;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:"Heebo",system-ui,sans-serif;
+    font-size:16px; line-height:1.55;
+    padding:20px 16px 64px; max-width:640px; margin:0 auto;
+  }
+  h1{font-family:"Frank Ruhl Libre",Georgia,serif;font-weight:700;font-size:1.5rem;line-height:1.25;margin:0 0 4px}
+  .sub{color:var(--ink-soft);font-size:.875rem;margin:0 0 24px}
+
+  .plate{display:flex;background:var(--plate);border:2px solid var(--plate-edge);
+    border-radius:7px;overflow:hidden;box-shadow:0 1px 0 #fff inset,0 2px 6px rgba(0,0,0,.18)}
+  .plate-euro{background:var(--euro);flex:0 0 30px;display:flex;align-items:flex-end;
+    justify-content:center;padding-bottom:8px;color:#fff;font-size:.7rem;font-weight:700}
+  #plate{flex:1;border:0;background:transparent;font-weight:700;font-size:2rem;
+    letter-spacing:.12em;text-align:center;padding:14px 8px;color:#0D0C08;
+    direction:ltr;width:100%;min-width:0;font-family:inherit}
+  #plate:focus{outline:3px solid var(--euro);outline-offset:2px}
+  #plate::placeholder{color:rgba(13,12,8,.35);font-weight:500}
+
+  .row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+  button{font-family:inherit;font-size:1rem;font-weight:500;border-radius:6px;
+    padding:12px 18px;cursor:pointer;border:1px solid var(--ink)}
+  #go{background:var(--ink);color:#fff;flex:1}
+  #go:disabled{opacity:.45;cursor:default}
+  #refresh{background:transparent;color:var(--ink);border-color:var(--rule)}
+  button:focus-visible{outline:3px solid var(--euro);outline-offset:2px}
+
+  #status{margin:20px 0 0;font-size:.875rem;color:var(--ink-soft);min-height:1.4em}
+  #status b{color:var(--ink);font-weight:500}
+  .fail{border-right:3px solid var(--flag);background:#fff;padding:12px 14px;margin-top:20px;font-size:.875rem}
+  .fail p{margin:0 0 8px} .fail p:last-child{margin:0} .fail a{color:var(--euro)}
+
+  .summary{background:var(--card);border:1px solid var(--ink);border-radius:6px;margin-top:22px;overflow:hidden}
+  .summary h2{font-family:"Frank Ruhl Libre",Georgia,serif;font-size:1.0625rem;font-weight:500;
+    margin:0;padding:12px 14px;border-bottom:1px solid var(--rule)}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--rule)}
+  .fact{background:var(--card);padding:10px 14px;min-width:0}
+  .fact span{display:block;font-size:.75rem;color:var(--ink-soft);line-height:1.3}
+  .fact strong{display:block;font-weight:500;font-size:1rem;word-break:break-word}
+  .fact.wide{grid-column:1 / -1}
+  .fact.alert{background:var(--flag-bg)}
+  .fact.alert strong{color:var(--flag)}
+  .note{padding:10px 14px;font-size:.8125rem;color:var(--ink-soft);border-top:1px solid var(--rule);margin:0}
+
+  .hit{background:var(--card);border:1px solid var(--rule);border-radius:6px;margin-top:18px;overflow:hidden}
+  .hit header{padding:11px 14px;border-bottom:1px solid var(--rule);background:#FBFBFC}
+  .hit h3{font-family:"Frank Ruhl Libre",Georgia,serif;font-size:1rem;font-weight:500;margin:0}
+  dl{margin:0;padding:6px 14px 12px}
+  .pair{display:flex;gap:12px;padding:6px 0;border-bottom:1px dotted var(--rule);font-size:.875rem}
+  .pair:last-child{border-bottom:0}
+  dt{flex:0 0 44%;color:var(--ink-soft);word-break:break-word}
+  dt em{display:block;font-style:normal;font-size:.75rem;opacity:.6;direction:ltr;text-align:right}
+  dd{margin:0;flex:1;font-weight:500;word-break:break-word}
+
+  /* ציר הבעלויות */
+  .owners{background:var(--card);border:1px solid var(--ink);border-radius:6px;margin-top:22px;overflow:hidden}
+  .owners h2{font-family:"Frank Ruhl Libre",Georgia,serif;font-size:1.0625rem;font-weight:500;
+    margin:0;padding:12px 14px;border-bottom:1px solid var(--rule)}
+  .owners ol{list-style:none;margin:0;padding:4px 14px 10px}
+  .owners li{display:flex;gap:12px;padding:11px 0;border-bottom:1px dotted var(--rule);align-items:baseline}
+  .owners li:last-child{border-bottom:0}
+  .yad{flex:0 0 3.6rem;font-size:.8125rem;color:var(--ink-soft);padding-top:1px}
+  .yad b{display:block;font-size:1rem;font-weight:700;color:var(--ink);line-height:1.1}
+  .owner-body{flex:1;min-width:0}
+  .owner-type{font-weight:500}
+  .owner-span{display:block;font-size:.8125rem;color:var(--ink-soft);direction:ltr;text-align:right}
+  .owners li.nonprivate .owner-type{color:var(--flag)}
+  .owners li.current{background:#FBFBF6}
+  .badge{display:inline-block;font-size:.6875rem;font-weight:500;border:1px solid var(--rule);
+    border-radius:3px;padding:0 5px;margin-inline-start:6px;color:var(--ink-soft);vertical-align:1px}
+
+  .tools{display:flex;gap:16px;align-items:center;margin-top:18px;font-size:.8125rem;flex-wrap:wrap}
+  .tools label{display:flex;gap:6px;align-items:center;color:var(--ink-soft);cursor:pointer}
+  .tools button{border:0;background:none;padding:0;font-size:.8125rem;color:var(--euro);
+    text-decoration:underline;cursor:pointer}
+
+  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--rule);
+    font-size:.8125rem;color:var(--ink-soft)}
+  footer code{background:#E5E7E8;padding:1px 4px;border-radius:3px;font-size:.9em}
+  @media (prefers-reduced-motion:no-preference){
+    .summary,.hit,.owners{animation:in .18s ease-out}
+    @keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  }
+</style>
 </head>
 <body>
-<p>מעביר אל <a href="rechev.html">בדיקת רכב</a>…</p>
+
+<h1>בדיקת רכב לפי מספר רישוי</h1>
+<p class="sub">שאילתה ישירה למאגרי המידע הפתוחים של משרד התחבורה, בלי אתר מתווך.</p>
+
+<div class="plate">
+  <div class="plate-euro">IL</div>
+  <input id="plate" inputmode="numeric" autocomplete="off" spellcheck="false"
+         placeholder="12-345-67" aria-label="מספר רישוי">
+</div>
+
+<div class="row">
+  <button id="go">חפש</button>
+  <button id="refresh" title="טוען מחדש את רשימת המאגרים">רענן מאגרים</button>
+</div>
+
+<p id="status"></p>
+<div id="out"></div>
+
+<div class="tools" id="tools" hidden>
+  <label><input type="checkbox" id="raw"> הצג גם את שמות השדות המקוריים</label>
+  <button id="copy">העתק JSON גולמי</button>
+</div>
+
+<footer>
+  הנתונים מגיעים מ-<code>data.gov.il</code> דרך CKAN. שמות השדות במאגרים הם קיצורים
+  באנגלית; הדף מתרגם את המוכרים לו ומציג את השאר כפי שהם, כך ששום ערך לא נעלם.
+  שדה שחוזר בלי תרגום — העתק את ה-JSON והוסף שורה למילון בקוד.
+</footer>
+
+<script>
+const API = "https://data.gov.il/api/3/action";
+const DISCOVERY_QUERY = "כלי רכב";
+const FETCH_CONCURRENCY = 6;
+
+const $plate=document.getElementById("plate"), $go=document.getElementById("go"),
+      $refresh=document.getElementById("refresh"), $status=document.getElementById("status"),
+      $out=document.getElementById("out"), $tools=document.getElementById("tools"),
+      $raw=document.getElementById("raw"), $copy=document.getElementById("copy");
+
+let resources=null, busy=false, lastRaw=null;
+const say = h => { $status.innerHTML = h; };
+
+/* ---------------------------------------------------------------------------
+   מילון שמות השדות.
+   השמות מבוססים על השימוש המקובל במאגרי הרכב של משרד התחבורה, אך אינם
+   מאומתים מול כל מאגר ומשתנים בין מאגר למאגר. שדה שאינו במילון מוצג בשמו
+   המקורי אחרי ניקוי — שום ערך לא נעלם בגלל חוסר בתרגום.
+--------------------------------------------------------------------------- */
+const LABELS = {
+  mispar_rechev:"מספר רישוי",
+  tozeret_nm:"יצרן", tozeret_cd:"קוד יצרן", tozeret_eretz_nm:"ארץ ייצור",
+  kinuy_mishari:"כינוי מסחרי", degem_nm:"דגם", degem_cd:"קוד דגם",
+  sug_degem:"סוג דגם", ramat_gimur:"רמת גימור", shnat_yitzur:"שנת ייצור",
+  moed_aliya_lakvish:"עלייה לכביש", baalut:"סוג בעלות",
+  tzeva_rechev:"צבע", tzeva_cd:"קוד צבע", misgeret:"מספר שלדה",
+  degem_manoa:"דגם מנוע", sug_delek_nm:"סוג דלק",
+  nefach_manoa:"נפח מנוע", horsepower:"הספק",
+  mivchan_acharon_dt:"מבחן רישוי אחרון", tokef_dt:"תוקף רישיון",
+  kilometer_test_aharon:"קילומטראז' בטסט האחרון",
+  ramat_eivzur_betihuty:"רמת אבזור בטיחותי", kvutzat_zihum:"קבוצת זיהום",
+  zmig_kidmi:"צמיג קדמי", zmig_ahori:"צמיג אחורי",
+  sug_rechev_nm:"סוג רכב", horaat_rishum:"הוראת רישום",
+  bitul_dt:"תאריך ביטול רישום", sug_tag_kod:"קוד תג",
+  shnat_hamara:"שנת המרה", rank:"דירוג",
+  mispar_manoa:"מספר מנוע", rishum_rishon_dt:"רישום ראשון",
+  baalut_dt:"תאריך בעלות", mkoriut_nm:"מקוריות",
+};
+
+// היחיד שנחשב "רגיל" ואינו מודגש; כל ערך אחר בשדה הבעלות מודגש —
+// עדיף על רשימת סוגים סגורה, כי הערכים בפועל (כפי שנבדק מול המאגר) כוללים גם
+// "סוחר" ו"חברה" שלא הופיעו ברשימה המקורית.
+const isPrivateOwnership = v => (v||"").trim() === "פרטי";
+
+function label(key){
+  if(LABELS[key]) return LABELS[key];
+  if(/[\u0590-\u05FF]/.test(key)) return key;            // שדה שכבר בעברית
+  return key.replace(/_/g," ").replace(/\b(cd|dt|nm)\b/g,"").replace(/\s+/g," ").trim() || key;
+}
+
+async function ckan(action, params){
+  const url = `${API}/${action}?` + new URLSearchParams(params);
+  let res;
+  try{ res = await fetch(url, {headers:{Accept:"application/json"}}); }
+  catch(e){ throw Object.assign(new Error("network"), {url}); }
+  if(!res.ok) throw Object.assign(new Error("http"), {code:res.status, url});
+  const json = await res.json();
+  if(!json.success) throw Object.assign(new Error("ckan"), {url});
+  return json.result;
+}
+
+async function discover(){
+  say("מאתר מאגרים…");
+  const result = await ckan("package_search", {q:DISCOVERY_QUERY, rows:100});
+  const found=[];
+  for(const pkg of result.results||[]){
+    for(const r of pkg.resources||[]){
+      if(!r.datastore_active || found.some(x=>x.id===r.id)) continue;
+      found.push({id:r.id, dataset:pkg.title||pkg.name});
+    }
+  }
+  resources=found; return found;
+}
+
+const digits = s => (s||"").replace(/\D/g,"");
+// התאמה נבדקת רק מול שדה מספר הרישוי עצמו (mispar_rechev, בכל צורות הרישום שלו
+// במאגרים השונים) — לא מול כל שדה ברשומה, כדי שערך מקרי בשדה אחר (שלדה, קוד דגם
+// וכו') לא ייחשב כהתאמה לרכב שגוי.
+const isPlateKey = k => /^mispar[_ ]rechev$/i.test(k.trim());
+const isRealMatch = (rec,plate) =>
+  Object.entries(rec).some(([k,v]) => isPlateKey(k) && digits(String(v))===plate);
+
+function pick(all, ...keys){
+  for(const k of keys){
+    for(const rec of all){
+      const v = rec[k];
+      if(v!==undefined && v!==null && String(v).trim()!=="") return String(v).trim();
+    }
+  }
+  return null;
+}
+
+function fact(grid, labelText, value, opts){
+  opts = opts || {};
+  if(!value) return;
+  const d=document.createElement("div");
+  d.className = "fact" + (opts.wide?" wide":"") + (opts.alert?" alert":"");
+  const s=document.createElement("span"); s.textContent=labelText;
+  const b=document.createElement("strong"); b.textContent=value;
+  d.append(s,b); grid.appendChild(d);
+}
+
+function buildSummary(allRecords, plate){
+  const box=document.createElement("div"); box.className="summary";
+  const h=document.createElement("h2"); h.textContent="עיקרי הנתונים"; box.appendChild(h);
+  const grid=document.createElement("div"); grid.className="facts";
+
+  const maker = pick(allRecords,"tozeret_nm");
+  const model = pick(allRecords,"kinuy_mishari","degem_nm");
+  const owner = pick(allRecords,"baalut");
+  const flagged = !!owner && !isPrivateOwnership(owner);
+
+  fact(grid,"רכב",[maker,model].filter(Boolean).join(" ")||null,{wide:true});
+  fact(grid,"שנת ייצור", pick(allRecords,"shnat_yitzur"));
+  fact(grid,"עלייה לכביש", pick(allRecords,"moed_aliya_lakvish"));
+  fact(grid,"סוג בעלות", owner, {alert:flagged, wide:flagged});
+  fact(grid,"תוקף רישיון", pick(allRecords,"tokef_dt"));
+  fact(grid,"מבחן אחרון", pick(allRecords,"mivchan_acharon_dt"));
+  fact(grid,"קילומטראז' בטסט", pick(allRecords,"kilometer_test_aharon"));
+  fact(grid,"צבע", pick(allRecords,"tzeva_rechev"));
+  fact(grid,"סוג דלק", pick(allRecords,"sug_delek_nm"));
+  if(!grid.children.length) fact(grid,"מספר רישוי", plate, {wide:true});
+  box.appendChild(grid);
+
+  if(flagged){
+    const n=document.createElement("p"); n.className="note";
+    n.textContent="סוג הבעלות הרשום אינו פרטי. זה משפיע על המחיר ועל דפוס השימוש, ושווה לברר מול המוכר.";
+    box.appendChild(n);
+  }
+  const n2=document.createElement("p"); n2.className="note";
+  n2.textContent="הנתונים כאן הם תמונת מצב נוכחית. היסטוריית בעלות, אם קיימת למאגר זה, מוצגת בכרטיס נפרד למטה. תביעות ביטוח אינן במאגרים האלה.";
+  box.appendChild(n2);
+  return box;
+}
+
+/* תאריך בפורמט YYYYMM (למשל 202405) — כפי שמופיע במאגר היסטוריית הבעלויות */
+function parseYearMonth(v){
+  const m = String(v||"").trim().match(/^(\d{4})(\d{2})$/);
+  if(!m) return null;
+  const mo = +m[2];
+  if(mo < 1 || mo > 12) return null;
+  return {ts: (+m[1])*12 + (mo-1), label: `${m[2]}/${m[1]}`};
+}
+
+/* תאריך בפורמט YYYY-MM-DD — כפי שמופיע בשדה רישום ראשון */
+function parseYMD(v){
+  const m = String(v||"").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? {label:`${m[3]}/${m[2]}/${m[1]}`} : null;
+}
+
+/* בונה ציר בעלויות אמיתי ממאגר "היסטוריית כלי רכב פרטיים (2)" של משרד התחבורה
+   (mispar_rechev + baalut_dt בפורמט YYYYMM + baalut). רשומות עוקבות מאותו סוג
+   בעלות מכווצות לטווח אחד — הן משקפות דגימות תקופתיות, לא בהכרח החלפת בעלים. */
+function buildOwnershipCard(records){
+  const parsed = [];
+  for(const rec of records){
+    const dt = parseYearMonth(rec.baalut_dt);
+    const type = rec.baalut ? String(rec.baalut).trim() : "";
+    if(dt && type) parsed.push({ts:dt.ts, label:dt.label, type});
+  }
+  if(!parsed.length) return null;
+  parsed.sort((a,b)=>a.ts-b.ts);
+
+  const spans=[];
+  for(const p of parsed){
+    const last = spans[spans.length-1];
+    if(last && last.type===p.type) continue;
+    spans.push({type:p.type, from:p.label});
+  }
+
+  const box=document.createElement("div"); box.className="owners";
+  const h=document.createElement("h2");
+  h.textContent = `היסטוריית בעלות — ${spans.length} ${spans.length===1?"בעלים":"בעלים"}`;
+  box.appendChild(h);
+
+  const ol=document.createElement("ol");
+  spans.forEach((row,i) => {
+    const li=document.createElement("li");
+    const isLast = i===spans.length-1;
+    if(!isPrivateOwnership(row.type)) li.classList.add("nonprivate");
+    if(isLast) li.classList.add("current");
+
+    const yad=document.createElement("div"); yad.className="yad";
+    const num=document.createElement("b"); num.textContent = i+1;
+    yad.append(num, document.createTextNode("יד"));
+
+    const body=document.createElement("div"); body.className="owner-body";
+    const t=document.createElement("div"); t.className="owner-type";
+    t.textContent = row.type;
+    if(isLast){
+      const b=document.createElement("span"); b.className="badge";
+      b.textContent="נוכחי"; t.appendChild(b);
+    }
+    body.appendChild(t);
+
+    const span=document.createElement("span"); span.className="owner-span";
+    span.textContent = isLast ? `מ-${row.from}` : `${row.from} – ${spans[i+1].from}`;
+    body.appendChild(span);
+
+    li.append(yad, body);
+    ol.appendChild(li);
+  });
+  box.appendChild(ol);
+
+  const flagged = spans.filter(s => !isPrivateOwnership(s.type));
+  if(flagged.length){
+    const n=document.createElement("p"); n.className="note";
+    n.textContent = `בעלות שאינה פרטית בהיסטוריה: ${[...new Set(flagged.map(s=>s.type))].join(", ")}.`;
+    box.appendChild(n);
+  }
+  const n2=document.createElement("p"); n2.className="note";
+  n2.textContent = "מבוסס על מאגר \"היסטוריית כלי רכב פרטיים\" של משרד התחבורה — דגימות בעלות ברזולוציה חודשית, זמינות מ-2017 ואילך. שינוי בין שתי דגימות סמוכות אינו בהכרח מועד ההעברה המדויק.";
+  box.appendChild(n2);
+  return box;
+}
+
+/* שדות אינדיקציה לשינויים שדווחו לרכב, כפי שמתועדים ב"היסטוריית כלי רכב פרטיים (1)" */
+const CHANGE_FLAGS = [
+  ["shinui_mivne_ind","שינוי מבנה"],
+  ["gapam_ind","הסבה לגז (גפ\"ם)"],
+  ["shnui_zeva_ind","שינוי צבע"],
+  ["shinui_zmig_ind","שינוי צמיג"],
+];
+
+/* בונה כרטיס מקוריות ושינויים ממאגר "היסטוריית כלי רכב פרטיים (1)" —
+   מספר מנוע, רישום ראשון, אינדיקציות שינוי, והערת מקוריות/שימוש (למשל
+   רכב חכור, ביבוא אישי, או של בית ספר לנהיגה). */
+function buildOriginalityCard(records){
+  const rec = records[0];
+  if(!rec) return null;
+
+  const box=document.createElement("div"); box.className="summary";
+  const h=document.createElement("h2"); h.textContent="מקוריות ושינויים מדווחים"; box.appendChild(h);
+  const grid=document.createElement("div"); grid.className="facts";
+
+  const first = parseYMD(rec.rishum_rishon_dt);
+  fact(grid,"רישום ראשון", first ? first.label : null);
+  fact(grid,"מספר מנוע", rec.mispar_manoa ? String(rec.mispar_manoa).trim() : null);
+  if(rec.kilometer_test_aharon!=null && String(rec.kilometer_test_aharon).trim()!=="")
+    fact(grid,"קילומטראז' בטסט האחרון", String(rec.kilometer_test_aharon).trim());
+
+  const flags = CHANGE_FLAGS.filter(([k]) => String(rec[k]).trim()==="1").map(([,t])=>t);
+  fact(grid,"שינויים שדווחו", flags.length ? flags.join(", ") : "לא דווחו שינויים",
+    {alert:flags.length>0, wide:true});
+
+  const origin = rec.mkoriut_nm ? String(rec.mkoriut_nm).trim() : "";
+  if(origin) fact(grid,"מקוריות / שימוש קודם", origin, {alert:true, wide:true});
+
+  box.appendChild(grid);
+  const n=document.createElement("p"); n.className="note";
+  n.textContent = "מבוסס על מאגר \"היסטוריית כלי רכב פרטיים\" של משרד התחבורה. אינדיקציית שינוי מציינת ששינוי מהסוג הזה דווח למאגר — לא בהכרח את מהותו המדויקת.";
+  box.appendChild(n);
+  return box;
+}
+
+function renderDataset(dataset, records){
+  const card=document.createElement("div"); card.className="hit";
+  const head=document.createElement("header");
+  const h3=document.createElement("h3"); h3.textContent=dataset; head.appendChild(h3);
+  card.appendChild(head);
+
+  for(const rec of records.slice(0,12)){
+    const dl=document.createElement("dl");
+    for(const [k,v] of Object.entries(rec)){
+      if(k.startsWith("_")) continue;
+      if(v===null || String(v).trim()==="") continue;
+      const pair=document.createElement("div"); pair.className="pair";
+      const dt=document.createElement("dt");
+      dt.appendChild(document.createTextNode(label(k)));
+      if($raw.checked && label(k)!==k){
+        const em=document.createElement("em"); em.textContent=k; dt.appendChild(em);
+      }
+      const dd=document.createElement("dd"); dd.textContent=v;
+      pair.append(dt,dd); dl.appendChild(pair);
+    }
+    if(dl.children.length) card.appendChild(dl);
+  }
+  $out.appendChild(card);
+}
+
+function fail(title, detail, url){
+  const box=document.createElement("div"); box.className="fail";
+  const p1=document.createElement("p"); const b=document.createElement("b");
+  b.textContent=title; p1.appendChild(b);
+  const p2=document.createElement("p"); p2.textContent=detail;
+  box.append(p1,p2);
+  if(url){
+    const p3=document.createElement("p");
+    const a=document.createElement("a");
+    a.href=url; a.target="_blank"; a.rel="noopener";
+    a.textContent="פתח את הכתובת בלשונית נפרדת כדי לבדוק";
+    p3.appendChild(a); box.appendChild(p3);
+  }
+  $out.innerHTML=""; $out.appendChild(box);
+}
+
+async function lookup(){
+  if(busy) return;
+  const plate = digits($plate.value);
+  if(plate.length < 5){ say("הזן מספר רישוי מלא (5 ספרות ומעלה)."); return; }
+
+  busy=true; $go.disabled=true; $out.innerHTML=""; $tools.hidden=true;
+  const exactAll=[], raw={}, hitsByIndex=new Array(resources ? resources.length : 0);
+  try{
+    if(!resources) await discover();
+    if(hitsByIndex.length !== resources.length) hitsByIndex.length = resources.length;
+    let done=0, networkError=null;
+    let next=0;
+    async function worker(){
+      while(next<resources.length && !networkError){
+        const i=next++, r=resources[i];
+        let result;
+        try{ result = await ckan("datastore_search",{resource_id:r.id,q:plate,limit:50}); }
+        catch(e){
+          if(e.message==="network"){ networkError=e; return; }
+          continue;
+        }
+        done++;
+        say(`נבדקו <b>${done}</b> מתוך <b>${resources.length}</b> מאגרים…`);
+        const recs = result.records||[];
+        // רק התאמה מדויקת של מספר הרישוי — כל השאר נזרק, לא מוצג
+        const exact = recs.filter(rec=>isRealMatch(rec,plate));
+        if(!exact.length) continue;
+        hitsByIndex[i] = [r.dataset, exact];
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(FETCH_CONCURRENCY,resources.length)}, worker));
+    if(networkError) throw networkError;
+
+    // שני מאגרי "היסטוריית כלי רכב פרטיים" מזוהים לפי תוכן השדות (לא לפי שם
+    // המאגר, כי שני חצאי המאגר חולקים אותה כותרת) ומקבלים תצוגה ייעודית במקום
+    // טבלת שדות גולמית.
+    let ownershipRows=[], originalityRows=[];
+    for(const hit of hitsByIndex){
+      if(!hit) continue;
+      const [dataset, exact] = hit;
+      raw[dataset] = (raw[dataset]||[]).concat(exact);
+      const isOwnershipHistory = "baalut_dt" in exact[0];
+      const isOriginality = "shinui_mivne_ind" in exact[0];
+      if(isOwnershipHistory){ ownershipRows.push(...exact); continue; }
+      if(isOriginality){ originalityRows.push(...exact); continue; }
+      exactAll.push(...exact);
+      renderDataset(dataset, exact);
+    }
+
+    if(originalityRows.length){
+      const card = buildOriginalityCard(originalityRows);
+      if(card) $out.insertBefore(card, $out.firstChild);
+    }
+    if(ownershipRows.length){
+      const card = buildOwnershipCard(ownershipRows);
+      if(card) $out.insertBefore(card, $out.firstChild);
+    }
+    if(exactAll.length) $out.insertBefore(buildSummary(exactAll,plate), $out.firstChild);
+
+    lastRaw = {plate, results:raw};
+    const n = Object.keys(raw).length;
+    $tools.hidden = n===0;
+    say(n ? `נמצאו רשומות תואמות במדויק ב-<b>${n}</b> מאגרים עבור ${plate} (נסרקו ${resources.length} מאגרים).`
+          : `לא נמצאה רשומה תואמת במדויק עבור <b>${plate}</b> ב-${resources.length} המאגרים שנסרקו.`);
+
+  }catch(e){
+    say("");
+    if(e.message==="network")
+      fail("הדפדפן חסם את הבקשה",
+        "כמעט תמיד CORS — השרת לא מחזיר את הכותרת שמתירה קריאה מדף חיצוני.", e.url);
+    else
+      fail("השאילתה נכשלה", `השרת החזיר תשובה לא צפויה (${e.code||e.message}).`, e.url);
+  }finally{ busy=false; $go.disabled=false; }
+}
+
+$go.addEventListener("click", lookup);
+$plate.addEventListener("keydown", e => { if(e.key==="Enter") lookup(); });
+$raw.addEventListener("change", () => { if(lastRaw) lookup(); });
+$copy.addEventListener("click", async () => {
+  if(!lastRaw) return;
+  try{ await navigator.clipboard.writeText(JSON.stringify(lastRaw,null,2)); $copy.textContent="הועתק"; }
+  catch(e){ $copy.textContent="ההעתקה נחסמה"; }
+  setTimeout(()=>{ $copy.textContent="העתק JSON גולמי"; },1800);
+});
+$refresh.addEventListener("click", async () => {
+  resources=null; $out.innerHTML=""; $tools.hidden=true;
+  try{ const f=await discover(); say(`נטענו <b>${f.length}</b> מאגרים.`); }
+  catch(e){ say(""); fail("טעינת המאגרים נכשלה","ייתכן חסימת CORS או תקלת רשת.",e.url); }
+});
+</script>
 </body>
 </html>
