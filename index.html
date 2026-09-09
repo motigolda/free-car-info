@@ -85,6 +85,8 @@
   .owner-type{font-weight:500}
   .owner-span{display:block;font-size:.8125rem;color:var(--ink-soft);direction:ltr;text-align:right}
   .owners li.nonprivate .owner-type{color:var(--flag)}
+  .owners li.dealer{opacity:.7}
+  .owners li.dealer .owner-type{font-style:italic}
   .owners li.current{background:#FBFBF6}
   .badge{display:inline-block;font-size:.6875rem;font-weight:500;border:1px solid var(--rule);
     border-radius:3px;padding:0 5px;margin-inline-start:6px;color:var(--ink-soft);vertical-align:1px}
@@ -300,43 +302,59 @@ function buildOwnershipCard(records){
   if(!hands.length) return null;
   hands.sort((a,b)=>a.ts-b.ts);
 
+  // סוחר רכב הוא מתווך במכירה, לא בעלים בפועל — תקופת סוחר מוצגת בציר לשם
+  // שקיפות אך אינה ממוספרת כ"יד" ואינה נספרת בסך הידיים.
+  let handNo = 0;
+  hands.forEach(row => {
+    row.isDealer = row.type==="סוחר";
+    if(!row.isDealer) row.handNumber = ++handNo;
+  });
+  const realHandCount = handNo;
+  const dealerCount = hands.length - realHandCount;
+
   const box=document.createElement("div"); box.className="owners";
   const h=document.createElement("h2");
-  h.textContent = `היסטוריית בעלות — ${hands.length} ${hands.length===1?"בעלות":"בעלויות"}`;
+  h.textContent = `היסטוריית בעלות — ${realHandCount} ${realHandCount===1?"יד":"ידיים"}`;
   box.appendChild(h);
 
-  // תקופת סוחר נספרת כיד בפני עצמה כמו כל בעלות אחרת — הבאנר מבהיר זאת
-  // במפורש, כי בשוק הרכב מקובל לעיתים לא לספור אותה.
-  const sellerHands = hands.filter(row => row.type==="סוחר").length;
-  const banner=document.createElement("p"); banner.className="banner";
-  banner.textContent = sellerHands
-    ? `סה"כ ${hands.length} ${hands.length===1?"יד":"ידיים"} — מתוכן ${sellerHands} ${sellerHands===1?"תקופה שבה":"תקופות שבהן"} הרכב היה בידי סוחר רכב. תקופת סוחר נספרת כיד בפני עצמה בספירה הזו.`
-    : `סה"כ ${hands.length} ${hands.length===1?"יד":"ידיים"}.`;
-  box.appendChild(banner);
+  if(dealerCount){
+    const banner=document.createElement("p"); banner.className="banner";
+    banner.textContent = `סה"כ ${realHandCount} ${realHandCount===1?"יד":"ידיים"}. הרכב עבר גם ${dealerCount===1?"תקופה אחת":`${dealerCount} תקופות`} אצל סוחר רכב (מסומנות למטה) — תקופת סוחר אינה נספרת כיד, כי סוחר הוא מתווך ולא בעלים בפועל.`;
+    box.appendChild(banner);
+  }
 
   const ol=document.createElement("ol");
   hands.forEach((row,i) => {
     const li=document.createElement("li");
-    const isLast = i===hands.length-1;
-    if(!isPrivateOwnership(row.type)) li.classList.add("nonprivate");
-    if(isLast) li.classList.add("current");
+    const isLastOverall = i===hands.length-1;
+    if(row.isDealer) li.classList.add("dealer");
+    else if(!isPrivateOwnership(row.type)) li.classList.add("nonprivate");
+    if(isLastOverall) li.classList.add("current");
 
     const yad=document.createElement("div"); yad.className="yad";
-    const num=document.createElement("b"); num.textContent = i+1;
-    yad.append(num, document.createTextNode("יד"));
+    if(row.isDealer){
+      yad.appendChild(document.createTextNode("סוחר"));
+    }else{
+      const num=document.createElement("b"); num.textContent = row.handNumber;
+      yad.append(num, document.createTextNode("יד"));
+    }
 
     const body=document.createElement("div"); body.className="owner-body";
     const t=document.createElement("div"); t.className="owner-type";
     t.textContent = row.type;
-    if(isLast){
+    if(isLastOverall){
       const b=document.createElement("span"); b.className="badge";
       b.textContent="נוכחי"; t.appendChild(b);
     }
+    if(row.isDealer){
+      const b=document.createElement("span"); b.className="badge";
+      b.textContent="לא נספר כיד"; t.appendChild(b);
+    }
     body.appendChild(t);
 
-    const nextLabel = isLast ? null : hands[i+1].label;
+    const nextLabel = isLastOverall ? null : hands[i+1].label;
     const span=document.createElement("span"); span.className="owner-span";
-    span.textContent = isLast ? `מ-${row.label}`
+    span.textContent = isLastOverall ? `מ-${row.label}`
       : (nextLabel===row.label ? row.label : `${row.label} – ${nextLabel}`);
     body.appendChild(span);
 
@@ -345,14 +363,14 @@ function buildOwnershipCard(records){
   });
   box.appendChild(ol);
 
-  const flagged = hands.filter(s => !isPrivateOwnership(s.type));
+  const flagged = hands.filter(s => !s.isDealer && !isPrivateOwnership(s.type));
   if(flagged.length){
     const n=document.createElement("p"); n.className="note";
     n.textContent = `בעלות שאינה פרטית בהיסטוריה: ${[...new Set(flagged.map(s=>s.type))].join(", ")}.`;
     box.appendChild(n);
   }
   const n2=document.createElement("p"); n2.className="note";
-  n2.textContent = "מבוסס על מאגר \"היסטוריית כלי רכב פרטיים\" של משרד התחבורה. כל שורה היא בעלות נפרדת וממוספרת, כהגדרת המאגר — גם אם סוג הבעלות חוזר על עצמו (למשל שני בעלים פרטיים שונים בזה אחר זה). זמין לרכבים מ-2017 ואילך; תאריך הבעלות הראשונה הוא מועד העלייה לכביש.";
+  n2.textContent = "מבוסס על מאגר \"היסטוריית כלי רכב פרטיים\" של משרד התחבורה. כל שורה במאגר היא בעלות נפרדת לפי הגדרת המשרד, אך כאן נספרות כ\"יד\" רק בעלויות בפועל — תקופת סוחר מוצגת בציר לשם שקיפות ואינה נספרת. זמין לרכבים מ-2017 ואילך; תאריך הבעלות הראשונה הוא מועד העלייה לכביש.";
   box.appendChild(n2);
   return box;
 }
