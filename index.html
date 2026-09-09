@@ -281,35 +281,32 @@ function parseYMD(v){
   return m ? {label:`${m[3]}/${m[2]}/${m[1]}`} : null;
 }
 
-/* בונה ציר בעלויות אמיתי ממאגר "היסטוריית כלי רכב פרטיים (2)" של משרד התחבורה
-   (mispar_rechev + baalut_dt בפורמט YYYYMM + baalut). רשומות עוקבות מאותו סוג
-   בעלות מכווצות לטווח אחד — הן משקפות דגימות תקופתיות, לא בהכרח החלפת בעלים. */
+/* בונה ציר בעלויות ממאגר "היסטוריית כלי רכב פרטיים (2)" של משרד התחבורה
+   (mispar_rechev + baalut_dt בפורמט YYYYMM + baalut).
+   לפי ההסבר הרשמי של משרד התחבורה למאגר הזה (gov.il/he/departments/dynamiccollectors/
+   private_vehicle_history_2): "עבור הבעלות הראשונה מועד העלייה לכביש... בבעלות
+   השנייה ומעלה יופיעו הבעלויות" — כל שורה היא בעלות נפרדת וממוספרת (יד), גם אם
+   סוג הבעלות זהה לשורה שלפניה (שני בעלים פרטיים שונים למשל). אין לכווץ שורות
+   עוקבות מאותו סוג לבעלות אחת. */
 function buildOwnershipCard(records){
-  const parsed = [];
+  const hands = [];
   for(const rec of records){
     const dt = parseYearMonth(rec.baalut_dt);
     const type = rec.baalut ? String(rec.baalut).trim() : "";
-    if(dt && type) parsed.push({ts:dt.ts, label:dt.label, type});
+    if(dt && type) hands.push({ts:dt.ts, label:dt.label, type});
   }
-  if(!parsed.length) return null;
-  parsed.sort((a,b)=>a.ts-b.ts);
-
-  const spans=[];
-  for(const p of parsed){
-    const last = spans[spans.length-1];
-    if(last && last.type===p.type) continue;
-    spans.push({type:p.type, from:p.label});
-  }
+  if(!hands.length) return null;
+  hands.sort((a,b)=>a.ts-b.ts);
 
   const box=document.createElement("div"); box.className="owners";
   const h=document.createElement("h2");
-  h.textContent = `היסטוריית בעלות — ${spans.length} ${spans.length===1?"בעלים":"בעלים"}`;
+  h.textContent = `היסטוריית בעלות — ${hands.length} ${hands.length===1?"בעלות":"בעלויות"}`;
   box.appendChild(h);
 
   const ol=document.createElement("ol");
-  spans.forEach((row,i) => {
+  hands.forEach((row,i) => {
     const li=document.createElement("li");
-    const isLast = i===spans.length-1;
+    const isLast = i===hands.length-1;
     if(!isPrivateOwnership(row.type)) li.classList.add("nonprivate");
     if(isLast) li.classList.add("current");
 
@@ -326,8 +323,10 @@ function buildOwnershipCard(records){
     }
     body.appendChild(t);
 
+    const nextLabel = isLast ? null : hands[i+1].label;
     const span=document.createElement("span"); span.className="owner-span";
-    span.textContent = isLast ? `מ-${row.from}` : `${row.from} – ${spans[i+1].from}`;
+    span.textContent = isLast ? `מ-${row.label}`
+      : (nextLabel===row.label ? row.label : `${row.label} – ${nextLabel}`);
     body.appendChild(span);
 
     li.append(yad, body);
@@ -335,14 +334,14 @@ function buildOwnershipCard(records){
   });
   box.appendChild(ol);
 
-  const flagged = spans.filter(s => !isPrivateOwnership(s.type));
+  const flagged = hands.filter(s => !isPrivateOwnership(s.type));
   if(flagged.length){
     const n=document.createElement("p"); n.className="note";
     n.textContent = `בעלות שאינה פרטית בהיסטוריה: ${[...new Set(flagged.map(s=>s.type))].join(", ")}.`;
     box.appendChild(n);
   }
   const n2=document.createElement("p"); n2.className="note";
-  n2.textContent = "מבוסס על מאגר \"היסטוריית כלי רכב פרטיים\" של משרד התחבורה — דגימות בעלות ברזולוציה חודשית, זמינות מ-2017 ואילך. שינוי בין שתי דגימות סמוכות אינו בהכרח מועד ההעברה המדויק.";
+  n2.textContent = "מבוסס על מאגר \"היסטוריית כלי רכב פרטיים\" של משרד התחבורה. כל שורה היא בעלות נפרדת וממוספרת, כהגדרת המאגר — גם אם סוג הבעלות חוזר על עצמו (למשל שני בעלים פרטיים שונים בזה אחר זה). זמין לרכבים מ-2017 ואילך; תאריך הבעלות הראשונה הוא מועד העלייה לכביש.";
   box.appendChild(n2);
   return box;
 }
