@@ -29,6 +29,7 @@ LABELS = {
   "shnat_hamara":"שנת המרה","rank":"דירוג","mispar_manoa":"מספר מנוע",
   "rishum_rishon_dt":"רישום ראשון","baalut_dt":"תאריך בעלות","mkoriut_nm":"מקוריות",
 }
+RECALL_INFO_PKG = "recall"   # "הודעות יצרני הרכב RECALL" - details per RECALL_ID, by model
 CHANGE_FLAGS = [("shinui_mivne_ind","שינוי מבנה"),("gapam_ind","הסבה לגז (גפ\"ם)"),
                 ("shnui_zeva_ind","שינוי צבע"),("shinui_zmig_ind","שינוי צמיג")]
 
@@ -121,6 +122,50 @@ def originality(rows):
             "reported_changes": [t for k, t in CHANGE_FLAGS if s(r.get(k)) == "1"],
             "originality_note": s(r.get("mkoriut_nm")) or None}
 
+def up(rec): return {k.upper(): v for k, v in rec.items()}
+
+def recall_info_resource():
+    for r in ckan("package_show", {"id": RECALL_INFO_PKG}).get("resources") or []:
+        if r.get("datastore_active"): return r["id"]
+
+def recalls(open_rows, general):
+    """open: per-plate list of recalls not yet performed (authoritative).
+    model_history: recalls the importer issued for this model name + production year
+    (approximate match by name and build range; may already have been performed)."""
+    try: rid = recall_info_resource()
+    except ApiErr: rid = None
+    def details(recall_id):
+        if not rid: return {}
+        try: recs = ckan("datastore_search", {"resource_id": rid, "limit": 1,
+                         "filters": json.dumps({"RECALL_ID": int(recall_id)})}).get("records") or []
+        except (ApiErr, ValueError): return {}
+        return up(recs[0]) if recs else {}
+    out, open_ids = {"open": [], "model_history": None}, set()
+    for row in open_rows:
+        u = up(row); d = details(u.get("RECALL_ID")); open_ids.add(s(u.get("RECALL_ID")))
+        out["open"].append({k: v for k, v in {
+            "recall_id": s(u.get("RECALL_ID")), "opened": s(u.get("TAARICH_PTICHA")) or None,
+            "kind": s(u.get("SUG_RECALL")) or None, "system": s(u.get("SUG_TAKALA")) or None,
+            "description": s(u.get("TEUR_TAKALA")) or s(d.get("TEUR_TAKALA")) or None,
+            "fix": s(d.get("OFEN_TIKUN")) or None, "importer": s(d.get("YEVUAN_TEUR")) or None,
+            "phone": s(d.get("TELEPHONE")) or None, "website": s(d.get("WEBSITE")) or None}.items() if v})
+    model, year = pick(general, "kinuy_mishari"), pick(general, "shnat_yitzur")
+    if rid and model and year and year.isdigit():
+        try: recs = ckan("datastore_search", {"resource_id": rid, "q": model, "limit": 500}).get("records") or []
+        except ApiErr: recs = None
+        if recs is not None:
+            hist = []
+            for r in map(up, recs):
+                names = {t.strip() for t in re.split(r"[,/]", s(r.get("DEGEM")).upper())}
+                y0, y1 = s(r.get("BUILD_BEGIN_A"))[:4], s(r.get("BUILD_END_A"))[:4]
+                if model.upper() not in names or not (y0 and y1 and y0 <= year <= y1): continue
+                hist.append({"recall_id": s(r.get("RECALL_ID")), "year": s(r.get("SHNAT_RECALL")),
+                             "manufacturer": s(r.get("TOZAR_TEUR")), "models": s(r.get("DEGEM")),
+                             "build_range": f"{y0}–{y1}", "description": s(r.get("TEUR_TAKALA")),
+                             "fix": s(r.get("OFEN_TIKUN")), "open_for_this_plate": s(r.get("RECALL_ID")) in open_ids})
+            out["model_history"] = sorted(hist, key=lambda h: h["year"])
+    return out
+
 def lookup(plate, refresh=False):
     resources = discover(refresh)
     def one(r):
@@ -130,12 +175,13 @@ def lookup(plate, refresh=False):
     with ThreadPoolExecutor(CONCURRENCY) as ex:
         hits = list(ex.map(one, resources))      # NetErr propagates
     failed = sum(h == "failed" for h in hits)
-    general, own_rows, orig_rows, datasets, gen_names = [], [], [], {}, []
+    general, own_rows, orig_rows, recall_rows, datasets, gen_names = [], [], [], [], {}, []
     for r, exact in zip(resources, hits):
         if not exact or exact == "failed": continue
         datasets.setdefault(r["dataset"], []).extend(exact)
         if "baalut_dt" in exact[0]: own_rows += exact; continue
         if "shinui_mivne_ind" in exact[0]: orig_rows += exact; continue
+        if "RECALL_ID" in up(exact[0]): recall_rows += exact; continue
         general += exact; gen_names.append(r["dataset"])
     out = {"plate": plate, "scanned": len(resources), "failed_resources": failed,
            "matched_datasets": len(datasets), "summary": None, "ownership": None,
@@ -154,6 +200,7 @@ def lookup(plate, refresh=False):
         out["non_private_current_owner"] = bool(owner) and not is_private(owner)
     if own_rows: out["ownership"] = ownership(own_rows)
     if orig_rows: out["originality"] = originality(orig_rows)
+    out["recalls"] = recalls(recall_rows, general)
     return out
 
 def to_text(o):
@@ -180,6 +227,18 @@ def to_text(o):
             if g[k]: L.append(f"- {t}: {g[k]}")
         L.append(f"- שינויים שדווחו: {', '.join(g['reported_changes']) or 'לא דווחו שינויים'}")
         if g["originality_note"]: L.append(f"- ⚠️ מקוריות / שימוש קודם: {g['originality_note']}")
+    rc = o.get("recalls")
+    if rc:
+        L.append(f"\n## ריקולים — {len(rc['open'])} פתוחים (לא בוצעו)")
+        for r in rc["open"]:
+            L.append(f"- ⚠️ ריקול {r['recall_id']}" + (f" ({r['opened']})" if r.get("opened") else "")
+                     + f": {r.get('description') or r.get('system') or ''}")
+            extra = ", ".join(x for x in (r.get("fix"), r.get("importer"), r.get("phone")) if x)
+            if extra: L.append(f"  {extra}")
+        if rc["model_history"]:
+            L.append("- ריקולים שהוצאו לדגם ולשנת הייצור (התאמה משוערת, ייתכן שבוצעו):")
+            L += [f"  - {h['recall_id']} ({h['year']}): {h['description']}" + (" [פתוח לרכב זה]" if h["open_for_this_plate"] else "")
+                  for h in rc["model_history"]]
     L.append("\n## כל המאגרים")
     for ds in o["general_datasets"]:
         L.append(f"\n### {ds}")
