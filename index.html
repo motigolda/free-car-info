@@ -587,9 +587,10 @@ async function loadBitmap(file){
   }
 }
 
-// מחזיר תיבה {x,y,w,h} בקואורדינטות התמונה המקורית, או null
-function findYellowPlate(bmp){
-  const W=bmp.width, H=bmp.height, k=Math.min(1, 480/Math.max(W,H));
+// מחזיר עד 3 מועמדים {cx,cy,angle,L,W} (מרכז, זווית, אורך, רוחב) בקואורדינטות התמונה המקורית, הסבירים קודם.
+// רזולוציית האיתור גבוהה מספיק ללוחית קטנה בתמונה של רכב שלם.
+function findYellowPlates(bmp){
+  const W=bmp.width, H=bmp.height, k=Math.min(1, 1000/Math.max(W,H));
   const w=Math.max(1,Math.round(W*k)), h=Math.max(1,Math.round(H*k));
   const c=document.createElement("canvas"); c.width=w; c.height=h;
   const ctx=c.getContext("2d",{willReadFrequently:true}); ctx.drawImage(bmp,0,0,w,h);
@@ -602,41 +603,58 @@ function findYellowPlate(bmp){
     if(hue<0) hue+=360;
     if(hue>=33 && hue<=68) mask[j]=1;
   }
-  // רכיבים קשירים (4 שכנים) — מחסנית, בלי רקורסיה
-  const seen=new Uint8Array(w*h), stack=new Int32Array(w*h);
-  let best=null;
+  // רכיבים קשירים (4 שכנים) — מחסנית, בלי רקורסיה. לכל רכיב מחשבים כיוון לפי
+  // מומנטים, כך שגם לוחית שצולמה בזווית (מסובבת) נמדדת לאורך הצירים שלה.
+  const seen=new Uint8Array(w*h), stack=new Int32Array(w*h), ord=new Int32Array(w*h);
+  const cands=[]; let used=0;
   for(let s=0;s<mask.length;s++){
     if(!mask[s]||seen[s]) continue;
-    let top=0, n=0, x0=w,y0=h,x1=0,y1=0;
+    const first=used; let top=0, sx=0, sy=0;
     stack[top++]=s; seen[s]=1;
     while(top){
-      const p=stack[--top], x=p%w, y=(p-x)/w; n++;
-      if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+      const p=stack[--top], x=p%w, y=(p-x)/w; ord[used++]=p; sx+=x; sy+=y;
       if(x>0   && mask[p-1] && !seen[p-1]){seen[p-1]=1;stack[top++]=p-1;}
       if(x<w-1 && mask[p+1] && !seen[p+1]){seen[p+1]=1;stack[top++]=p+1;}
       if(y>0   && mask[p-w] && !seen[p-w]){seen[p-w]=1;stack[top++]=p-w;}
       if(y<h-1 && mask[p+w] && !seen[p+w]){seen[p+w]=1;stack[top++]=p+w;}
     }
-    const bw=x1-x0+1, bh=y1-y0+1, aspect=bw/bh, fill=n/(bw*bh);
-    if(n < w*h*0.0015 || aspect<1.8 || aspect>7 || fill<.35) continue;
-    if(!best || n>best.n) best={n,x0,y0,bw,bh};
+    const n=used-first;
+    if(n<60 || n < w*h*0.0001) continue;
+    const mx=sx/n, my=sy/n; let cxx=0, cyy=0, cxy=0;
+    for(let i=first;i<used;i++){ const p=ord[i], dx=p%w-mx, dy=(p-p%w)/w-my; cxx+=dx*dx; cyy+=dy*dy; cxy+=dx*dy; }
+    let ang=.5*Math.atan2(2*cxy, cxx-cyy);
+    if(Math.abs(ang)>Math.PI/4) continue;          // לוחית "עומדת" — כנראה לא לוחית
+    const ca=Math.cos(ang), sa=Math.sin(ang);
+    let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
+    for(let i=first;i<used;i++){
+      const p=ord[i], dx=p%w-mx, dy=(p-p%w)/w-my, u=dx*ca+dy*sa, v=-dx*sa+dy*ca;
+      if(u<u0)u0=u; if(u>u1)u1=u; if(v<v0)v0=v; if(v>v1)v1=v;
+    }
+    const L=u1-u0+1, Wd=v1-v0+1, aspect=L/Wd, fill=n/(L*Wd);
+    if(Wd<6 || aspect<1.8 || aspect>7 || fill<.3) continue;
+    // עדיפות ליחס של לוחית ישראלית (בערך 4.5:1) ולמילוי צפוף
+    const shape = (aspect>=2.6 && aspect<=6.2 ? 1 : .4) * Math.min(1, fill/.55);
+    const cu=(u0+u1)/2, cv=(v0+v1)/2;
+    cands.push({score:n*shape, cx:(mx+cu*ca-cv*sa)/k, cy:(my+cu*sa+cv*ca)/k, angle:ang,
+                L:L*1.04/k, W:Wd*1.08/k});   // ריפוד קטן, כדי לא לחתוך ספרות בקצוות
   }
-  if(!best) return null;
-  // ריפוד קטן, כדי לא לחתוך ספרות בקצוות
-  const padX=best.bw*.02, padY=best.bh*.04;
-  const x=Math.max(0,(best.x0-padX)/k), y=Math.max(0,(best.y0-padY)/k);
-  return {x, y, w:Math.min(W-x,(best.bw+2*padX)/k), h:Math.min(H-y,(best.bh+2*padY)/k)};
+  cands.sort((a,b)=>b.score-a.score);
+  return cands.slice(0,3);
 }
 
 // חיתוך, שחור-לבן עם סף Otsu, ניקוי כל מה שאינו ספרה, ויישור לגובה אחיד.
 // מחזיר {canvas, blobs} — blobs הוא מספר הכתמים בגודל ספרה, לבדיקת סבירות של ה-OCR.
 function preparePlate(bmp, box){
-  const ch=150, cw=Math.max(1,Math.round(box.w*ch/box.h));
+  const ch=150; let cw=Math.max(1,Math.round(box.L*ch/box.W));
   const work=document.createElement("canvas"); work.width=cw; work.height=ch;
+  const cw0=cw;
   const wctx=work.getContext("2d",{willReadFrequently:true});
   wctx.imageSmoothingQuality="high";
-  wctx.drawImage(bmp, box.x,box.y,box.w,box.h, 0,0,cw,ch);
-  const d=wctx.getImageData(0,0,cw,ch).data, hist=new Uint32Array(256), gray=new Uint8Array(cw*ch);
+  wctx.fillStyle="#fff"; wctx.fillRect(0,0,cw,ch);
+  wctx.translate(cw/2,ch/2); wctx.rotate(-box.angle); wctx.scale(ch/box.W, ch/box.W);
+  wctx.drawImage(bmp, -box.cx, -box.cy);
+  wctx.setTransform(1,0,0,1,0,0);
+  const d=wctx.getImageData(0,0,cw0,ch).data, hist=new Uint32Array(256), gray=new Uint8Array(cw*ch);
   for(let i=0,j=0;j<gray.length;i+=4,j++){ const v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)|0; gray[j]=v; hist[v]++; }
   let sum=0; for(let t=0;t<256;t++) sum+=t*hist[t];
   let sumB=0,wB=0,best=0,thr=128;
@@ -645,8 +663,14 @@ function preparePlate(bmp, box){
     sumB+=t*hist[t]; const mB=sumB/wB, mF=(sum-sumB)/wF, between=wB*wF*(mB-mF)**2;
     if(between>best){best=between;thr=t;}
   }
-  const ink=new Uint8Array(gray.length); for(let j=0;j<gray.length;j++) ink[j]=gray[j]<=thr?1:0;
+  let ink=new Uint8Array(gray.length); for(let j=0;j<gray.length;j++) ink[j]=gray[j]<=thr?1:0;
   let g=digitBlobs(ink,cw,ch);
+  // יישור הטיה: בצילום מהצד הספרות "נוטות". מוצאים את ההטיה שבה עמודות הספרות
+  // הכי חדות ומיישרים את כל התמונה לפיה, לפני זיהוי הקבוצות וה-OCR.
+  if(g.count>=3){
+    const sh=estimateSlant(g.mask,cw,ch);
+    if(Math.abs(sh)>.04){ const r=shearMask(ink,cw,ch,sh); ink=r.mask; cw=r.w; g=digitBlobs(ink,cw,ch); }
+  }
   // מעבר שני, לנתק ספרה שנגעה במסגרת הלוחית או בצל: מוחקים קווים ארוכים
   // (אופקיים ואנכיים, ארוכים בבירור מספרה) וכל מה שמחוץ לרצועת הספרות.
   const digH = g.count>=3 ? g.band[1]-g.band[0]+1 : ch*.55, digW = g.count>=3 ? g.digitW : digH*.5;
@@ -721,6 +745,25 @@ function dropLongRuns(ink,w,h,maxH,maxV){
 // משאיר רק כתמים כהים בגודל של ספרה: זורק את מסגרת הלוחית וצללים (רחבים, או
 // נוגעים בצד ימין/שמאל של החיתוך, או בגובה כל החיתוך), וגם סימנים קטנים
 // (נקודות, סימון יצרן הלוחית).
+function estimateSlant(mask,w,h){
+  const xs=[], ys=[];
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(mask[y*w+x]){ xs.push(x); ys.push(y-h/2); }
+  let best=0, bestScore=-1; const off=h, hist=new Uint32Array(w+2*h+2);
+  for(let sh=-1;sh<=1.0001;sh+=.05){
+    hist.fill(0);
+    for(let i=0;i<xs.length;i++) hist[Math.round(xs[i]+sh*ys[i])+off]++;
+    let sc=0; for(let i=0;i<hist.length;i++) sc+=hist[i]*hist[i];
+    if(sc>bestScore){bestScore=sc;best=sh;}
+  }
+  return best;
+}
+function shearMask(ink,w,h,sh){
+  const off=Math.ceil(Math.abs(sh)*h/2)+2, w2=w+2*off, out=new Uint8Array(w2*h);
+  for(let y=0;y<h;y++){ const dx=Math.round(sh*(y-h/2))+off;
+    for(let x=0;x<w;x++) if(ink[y*w+x]) out[y*w2+x+dx]=1; }
+  return {mask:out, w:w2};
+}
+
 function digitBlobs(ink,w,h){
   const lab=new Int32Array(w*h), stack=new Int32Array(w*h), keep=[];
   let count=0, X0=w, Y0=h, X1=-1, Y1=-1; const tops=[], bots=[], spans=[];
@@ -738,8 +781,15 @@ function digitBlobs(ink,w,h){
     }
     const bw=x1-x0+1, bh=y1-y0+1;
     const ok = x0>0 && x1<w-1 && !(y0===0 && y1===h-1) && bh>=h*.3 && bw<=w*.25 && bw>=bh*.15;
-    keep.push(ok);
-    if(ok){ count++; tops.push(y0); bots.push(y1); spans.push([x0,x1]); if(x0<X0)X0=x0; if(y0<Y0)Y0=y0; if(x1>X1)X1=x1; if(y1>Y1)Y1=y1; }
+    keep.push(ok ? {x0,y0,x1,y1,bh} : null);
+  }
+  // כל הספרות בלוחית באותו גובה: כתם נמוך בבירור מהחציון הוא שארית מסגרת או סימון
+  const hts=keep.filter(Boolean).map(b=>b.bh).sort((a,b)=>a-b), medH=hts[hts.length>>1]||0;
+  for(let i=0;i<keep.length;i++){
+    const b=keep[i]; if(!b) continue;
+    if(hts.length>=3 && b.bh<medH*.78){ keep[i]=null; continue; }
+    count++; tops.push(b.y0); bots.push(b.y1); spans.push([b.x0,b.x1]);
+    if(b.x0<X0)X0=b.x0; if(b.y0<Y0)Y0=b.y0; if(b.x1>X1)X1=b.x1; if(b.y1>Y1)Y1=b.y1;
   }
   if(!count) return {mask:ink, count:0, box:{x0:0,y0:0,x1:w-1,y1:h-1}};
   const mask=new Uint8Array(w*h);
@@ -770,19 +820,25 @@ function shearCanvas(src, sh){
 // מריץ OCR בכמה זוויות הטיה ובוחר: קודם קריאה עקבית (מספר ספרות = מספר כתמים,
 // 7 או 8 ספרות), ואחר כך הביטחון הגבוה ביותר.
 async function bestReading(worker, prep){
-  // מצב 13 ("שורה גולמית") קורא את גופן הלוחיות טוב יותר ממצב 7, שנוטה לבלוע את ה-4
+  // אין מצב עמוד אחד שמנצח תמיד: מצב 13 ("שורה גולמית") קורא טוב את ה-4 של גופן
+  // הלוחיות אבל לפעמים מחזיר ריק, ומצב 7 ("שורה אחת") להפך. מנסים את שניהם,
+  // בכמה הטיות קטנות (התמונה כבר יושרה), ובוחרים את הקריאה העקבית הבטוחה ביותר.
   let best=null;
-  for(const sh of [0,-.12,.12,-.25,.25]){
-    const img = sh ? shearCanvas(prep.canvas, sh) : prep.canvas;
-    const {data}=await worker.recognize(img, {}, {blocks:true, text:true});
-    const r=plateFromOcr(data);
-    r.valid = r.digits.length===7 || r.digits.length===8;
-    // מבנה לוחית: 3-2-3 (8 ספרות) או 2-3-2 (7 ספרות), גם לפי הכתמים וגם לפי ה-OCR
-    r.consistent = r.valid && r.digits.length===prep.blobs &&
-                   prep.groups === (r.digits.length===8 ? "3-2-3" : "2-3-2");
-    const rank = x => (x.consistent?2:0) + (x.valid?1:0) + x.confidence/1000;
-    if(!best || rank(r)>rank(best)) best=r;
-    if(best.consistent && best.confidence>=85) break;
+  const rank = x => (x.consistent?2:0) + (x.valid?1:0) + x.confidence/1000;
+  outer:
+  for(const psm of ["13","7"]){
+    await worker.setParameters({tessedit_pageseg_mode:psm});
+    for(const sh of [0,-.12,.12]){
+      const img = sh ? shearCanvas(prep.canvas, sh) : prep.canvas;
+      const {data}=await worker.recognize(img, {}, {blocks:true, text:true});
+      const r=plateFromOcr(data);
+      r.valid = r.digits.length===7 || r.digits.length===8;
+      // מבנה לוחית: 3-2-3 (8 ספרות) או 2-3-2 (7 ספרות), גם לפי הכתמים וגם לפי ה-OCR
+      r.consistent = r.valid && r.digits.length===prep.blobs &&
+                     prep.groups === (r.digits.length===8 ? "3-2-3" : "2-3-2");
+      if(!best || rank(r)>rank(best)) best=r;
+      if(best.consistent && best.confidence>=85) break outer;
+    }
   }
   return best;
 }
@@ -809,15 +865,23 @@ function showShot(canvas, html, warn){
 }
 
 async function readPhoto(file){
-  if(!file || busy) return;
+  if(!file) return;
   $photo.disabled=true; $out.innerHTML=""; $tools.hidden=true;
   showShot(null,"טוען את רכיב זיהוי הטקסט וקורא את התמונה…");
   try{
     const [bmp, worker] = await Promise.all([loadBitmap(file), ocrWorker()]);
-    const box=findYellowPlate(bmp);
-    if(!box){ showShot(null,"לא נמצאה לוחית צהובה בתמונה. נסה תמונה קרובה וישרה יותר של הלוחית, או הקלד את המספר.",true); return; }
-    const prep=preparePlate(bmp, box), plateImg=prep.canvas;
-    const r=await bestReading(worker, prep);
+    const boxes=findYellowPlates(bmp);
+    if(!boxes.length){ showShot(null,"לא נמצאה לוחית צהובה בתמונה. נסה תמונה קרובה וישרה יותר של הלוחית, או הקלד את המספר.",true); return; }
+    // כמה אזורים צהובים (בלון, שלט, עלווה): מנסים לפי הסדר ועוצרים בקריאה עקבית
+    let r=null, plateImg=null;
+    for(const box of boxes){
+      const prep=preparePlate(bmp, box);
+      if(prep.blobs<5) continue;
+      const cur=await bestReading(worker, prep);
+      if(!r || (cur.consistent && !r.consistent) || (cur.valid && !r.valid)){ r=cur; plateImg=prep.canvas; }
+      if(r.consistent) break;
+    }
+    if(!r){ showShot(null,"לא הצלחתי לקרוא ספרות מהלוחית. נסה תמונה קרובה יותר, או הקלד את המספר.",true); return; }
     // אם מספר הספרות שנקראו שונה ממספר הכתמים בגודל ספרה, כנראה ספרה נבלעה או נוספה
     const consistent = r.consistent;
     if(r.digits.length!==7 && r.digits.length!==8){
@@ -827,6 +891,7 @@ async function readPhoto(file){
     $plate.value=formatPlate(r.digits);
     if(consistent && r.confidence>=OCR_AUTO_SEARCH_CONFIDENCE){
       showShot(plateImg,`זוהה <b>${formatPlate(r.digits)}</b>. ודא שהמספר תואם לתמונה.`);
+      while(busy) await new Promise(ok=>setTimeout(ok,200));   // חיפוש קודם עדיין רץ
       lookup();
     }else{
       showShot(plateImg,`זוהה <b>${formatPlate(r.digits)}</b>, אבל הקריאה לא בטוחה. בדוק או תקן את המספר ולחץ "חפש".`,true);
