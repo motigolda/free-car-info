@@ -3,14 +3,17 @@
 https://motigolda.github.io/free-car-info/ . Stdlib only.
 
 usage: python3 free_car_info.py PLATE [--json] [--refresh]
-exit codes: 0 ok (found or not), 1 bad input, 2 network blocked, 3 API error
+exit codes: 0 ok (found or not; a few slow datasets count as failed_resources),
+            1 bad input, 2 network blocked (data.gov.il unreachable), 3 API error
 """
 import json, os, re, ssl, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 API = "https://data.gov.il/api/3/action"
 DISCOVERY_QUERY = "כלי רכב"
-CONCURRENCY = 6
+CONCURRENCY = 20
+TIMEOUT = 8      # seconds per request; requests normally answer in < 1 s
+RETRIES = 1      # one quick retry on a timeout / connection error
 CACHE = os.path.expanduser("~/.cache/free-car-info/resources.json")
 CACHE_TTL = 24 * 3600
 
@@ -53,21 +56,29 @@ def ckan(action, params):
     url = f"{API}/{action}?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"Accept": "application/json",
                                                "User-Agent": "free-car-info-skill"})
-    try:
-        with urllib.request.urlopen(req, timeout=30, context=_ctx) as r:
-            data = json.load(r)
-    except urllib.error.HTTPError as e:
-        # 403 from a corporate/sandbox proxy surfaces as a tunnel error, not HTTPError
-        raise ApiErr(f"HTTP {e.code}: {url}")
-    except (urllib.error.URLError, OSError) as e:
-        raise NetErr(f"{e}: {url}")
+    for attempt in range(RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_ctx) as r:
+                data = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and attempt < RETRIES: continue
+            raise ApiErr(f"HTTP {e.code}: {url}")
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            # 403 from a corporate/sandbox proxy surfaces as a tunnel error, not HTTPError
+            if attempt < RETRIES: continue
+            raise NetErr(f"{e}: {url}")
     if not data.get("success"): raise ApiErr(f"ckan success=false: {url}")
     return data["result"]
 
 def discover(refresh=False):
     if not refresh and os.path.exists(CACHE) and time.time() - os.path.getmtime(CACHE) < CACHE_TTL:
         with open(CACHE, encoding="utf-8") as f: return json.load(f)
-    res = ckan("package_search", {"q": DISCOVERY_QUERY, "rows": 100})
+    try: res = ckan("package_search", {"q": DISCOVERY_QUERY, "rows": 100})
+    except (NetErr, ApiErr):
+        if os.path.exists(CACHE):   # stale list beats no list
+            with open(CACHE, encoding="utf-8") as f: return json.load(f)
+        raise
     found, seen = [], set()
     for pkg in res.get("results") or []:
         for r in pkg.get("resources") or []:
@@ -99,10 +110,10 @@ def ownership(rows):
         dt, t = parse_ym(r.get("baalut_dt")), s(r.get("baalut"))
         if dt and t: hands.append({"ts": dt[0], "from": dt[1], "type": t})
     if not hands: return None
-    hands.sort(key=lambda h: h["ts"])   # stable, like JS sort
+    hands.sort(key=lambda h: h["ts"])
     n = 0
     for i, h in enumerate(hands):
-        h["is_dealer"] = h["type"] == "סוחר"   # dealer = intermediary, not a hand
+        h["is_dealer"] = h["type"] == "סוחר"
         if not h["is_dealer"]: n += 1; h["hand"] = n
         last = i == len(hands) - 1
         nxt = None if last else hands[i + 1]["from"]
@@ -128,21 +139,19 @@ def recall_info_resource():
     for r in ckan("package_show", {"id": RECALL_INFO_PKG}).get("resources") or []:
         if r.get("datastore_active"): return r["id"]
 
-def recalls(open_rows, general):
-    """open: per-plate list of recalls not yet performed (authoritative).
-    model_history: recalls the importer issued for this model name + production year
-    (approximate match by name and build range; may already have been performed)."""
-    try: rid = recall_info_resource()
-    except ApiErr: rid = None
+def recalls(open_rows, general, rid=None):
     def details(recall_id):
         if not rid: return {}
         try: recs = ckan("datastore_search", {"resource_id": rid, "limit": 1,
                          "filters": json.dumps({"RECALL_ID": int(recall_id)})}).get("records") or []
-        except (ApiErr, ValueError): return {}
+        except (ApiErr, NetErr, ValueError): return {}
         return up(recs[0]) if recs else {}
     out, open_ids = {"open": [], "model_history": None}, set()
-    for row in open_rows:
-        u = up(row); d = details(u.get("RECALL_ID")); open_ids.add(s(u.get("RECALL_ID")))
+    ups = [up(r) for r in open_rows]
+    with ThreadPoolExecutor(CONCURRENCY) as ex:
+        dets = list(ex.map(lambda u: details(u.get("RECALL_ID")), ups))
+    for u, d in zip(ups, dets):
+        open_ids.add(s(u.get("RECALL_ID")))
         out["open"].append({k: v for k, v in {
             "recall_id": s(u.get("RECALL_ID")), "opened": s(u.get("TAARICH_PTICHA")) or None,
             "kind": s(u.get("SUG_RECALL")) or None, "system": s(u.get("SUG_TAKALA")) or None,
@@ -152,7 +161,7 @@ def recalls(open_rows, general):
     model, year = pick(general, "kinuy_mishari"), pick(general, "shnat_yitzur")
     if rid and model and year and year.isdigit():
         try: recs = ckan("datastore_search", {"resource_id": rid, "q": model, "limit": 500}).get("records") or []
-        except ApiErr: recs = None
+        except (ApiErr, NetErr): recs = None
         if recs is not None:
             hist = []
             for r in map(up, recs):
@@ -171,13 +180,19 @@ def lookup(plate, refresh=False):
     def one(r):
         try: res = ckan("datastore_search", {"resource_id": r["id"], "q": plate, "limit": 50})
         except ApiErr: return "failed"
+        except NetErr: return "neterr"   # one slow dataset must not sink the whole lookup
         return [x for x in res.get("records") or [] if is_real_match(x, plate)]
     with ThreadPoolExecutor(CONCURRENCY) as ex:
-        hits = list(ex.map(one, resources))      # NetErr propagates
-    failed = sum(h == "failed" for h in hits)
+        rid_f = ex.submit(recall_info_resource)
+        hits = list(ex.map(one, resources))
+        try: rid = rid_f.result()
+        except (ApiErr, NetErr): rid = None
+    if resources and all(h == "neterr" for h in hits):
+        raise NetErr(f"no dataset answered ({len(resources)} tried): {API}")
+    failed = sum(h in ("failed", "neterr") for h in hits)
     general, own_rows, orig_rows, recall_rows, datasets, gen_names = [], [], [], [], {}, []
     for r, exact in zip(resources, hits):
-        if not exact or exact == "failed": continue
+        if not exact or exact in ("failed", "neterr"): continue
         datasets.setdefault(r["dataset"], []).extend(exact)
         if "baalut_dt" in exact[0]: own_rows += exact; continue
         if "shinui_mivne_ind" in exact[0]: orig_rows += exact; continue
@@ -200,7 +215,7 @@ def lookup(plate, refresh=False):
         out["non_private_current_owner"] = bool(owner) and not is_private(owner)
     if own_rows: out["ownership"] = ownership(own_rows)
     if orig_rows: out["originality"] = originality(orig_rows)
-    out["recalls"] = recalls(recall_rows, general)
+    out["recalls"] = recalls(recall_rows, general, rid)
     return out
 
 def to_text(o):
